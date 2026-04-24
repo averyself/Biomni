@@ -1,0 +1,23 @@
+name: biomni_e1
+channels:
+  - conda-forge
+  - bioconda
+  - defaults
+dependencies:
+  # Core command-line and sequence-analysis packages.
+  - blast<2.17
+  - samtools
+  - bowtie2
+  - bwa
+  - bedtools
+  - fastqc
+  - trimmomatic
+  - mafft
+  - mageck
+  - plannotate
+  - macs2
+  - pysam
+  - pyfaidx
+  - pybedtools
+  - cyvcf2
+  - viennarna

@@ -1149,9 +1149,10 @@ You may or may not receive feedbacks from human. If so, address the feedbacks by
 """
 
         # Add protocol generation instructions
+        # [ORIGINAL] prompt used advanced_web_search_claude() — replaced with web_search() (model-agnostic)
         prompt_modifier += """
 PROTOCOL GENERATION:
-If the user requests an experimental protocol, use search_protocols(), advanced_web_search_claude(), list_local_protocols(), and read_local_protocol() to generate an accurate protocol. Include details such as reagents (with catalog numbers if available), equipment specifications, replicate requirements, error handling, and troubleshooting - but ONLY include information found in these resources. Do not make up specifications, catalog numbers, or equipment details. Prioritize accuracy over completeness.
+If the user requests an experimental protocol, use search_protocols(), web_search(), list_local_protocols(), and read_local_protocol() to generate an accurate protocol. Include details such as reagents (with catalog numbers if available), equipment specifications, replicate requirements, error handling, and troubleshooting - but ONLY include information found in these resources. Do not make up specifications, catalog numbers, or equipment details. Prioritize accuracy over completeness.
 """
 
         # Add custom resources section first (highlighted)
@@ -1476,78 +1477,92 @@ Each library is listed with its description to help you understand its functiona
 
             execute_match = re.search(r"<execute>(.*?)</execute>", last_message, re.DOTALL)
             if execute_match:
-                code = execute_match.group(1)
+                # [ADDED] Outer try/except: catch scaffolding-level failures so that no
+                # raw Python traceback ever reaches the LLM context window.
+                # Inner handlers (run_with_timeout, run_python_repl) already catch
+                # exceptions from user code; this guard protects the scaffolding itself.
+                try:
+                    code = execute_match.group(1)
 
-                # Set timeout duration (10 minutes = 600 seconds)
-                timeout = self.timeout_seconds
+                    # Set timeout duration (10 minutes = 600 seconds)
+                    timeout = self.timeout_seconds
 
-                # Check if the code is R code
-                if (
-                    code.strip().startswith("#!R")
-                    or code.strip().startswith("# R code")
-                    or code.strip().startswith("# R script")
-                ):
-                    # Remove the R marker and run as R code
-                    r_code = re.sub(r"^#!R|^# R code|^# R script", "", code, count=1).strip()
-                    result = run_with_timeout(run_r_code, [r_code], timeout=timeout)
-                # Check if the code is a Bash script or CLI command
-                elif (
-                    code.strip().startswith("#!BASH")
-                    or code.strip().startswith("# Bash script")
-                    or code.strip().startswith("#!CLI")
-                ):
-                    # Handle both Bash scripts and CLI commands with the same function
-                    if code.strip().startswith("#!CLI"):
-                        # For CLI commands, extract the command and run it as a simple bash script
-                        cli_command = re.sub(r"^#!CLI", "", code, count=1).strip()
-                        # Remove any newlines to ensure it's a single command
-                        cli_command = cli_command.replace("\n", " ")
-                        result = run_with_timeout(run_bash_script, [cli_command], timeout=timeout)
+                    # Check if the code is R code
+                    if (
+                        code.strip().startswith("#!R")
+                        or code.strip().startswith("# R code")
+                        or code.strip().startswith("# R script")
+                    ):
+                        # Remove the R marker and run as R code
+                        r_code = re.sub(r"^#!R|^# R code|^# R script", "", code, count=1).strip()
+                        result = run_with_timeout(run_r_code, [r_code], timeout=timeout)
+                    # Check if the code is a Bash script or CLI command
+                    elif (
+                        code.strip().startswith("#!BASH")
+                        or code.strip().startswith("# Bash script")
+                        or code.strip().startswith("#!CLI")
+                    ):
+                        # Handle both Bash scripts and CLI commands with the same function
+                        if code.strip().startswith("#!CLI"):
+                            # For CLI commands, extract the command and run it as a simple bash script
+                            cli_command = re.sub(r"^#!CLI", "", code, count=1).strip()
+                            # Remove any newlines to ensure it's a single command
+                            cli_command = cli_command.replace("\n", " ")
+                            result = run_with_timeout(run_bash_script, [cli_command], timeout=timeout)
+                        else:
+                            # For Bash scripts, remove the marker and run as a bash script
+                            bash_script = re.sub(r"^#!BASH|^# Bash script", "", code, count=1).strip()
+                            result = run_with_timeout(run_bash_script, [bash_script], timeout=timeout)
+                    # Otherwise, run as Python code
                     else:
-                        # For Bash scripts, remove the marker and run as a bash script
-                        bash_script = re.sub(r"^#!BASH|^# Bash script", "", code, count=1).strip()
-                        result = run_with_timeout(run_bash_script, [bash_script], timeout=timeout)
-                # Otherwise, run as Python code
-                else:
-                    # Clear any previous plots before execution
-                    self._clear_execution_plots()
+                        # Clear any previous plots before execution
+                        self._clear_execution_plots()
 
-                    # Inject custom functions into the Python execution environment
-                    self._inject_custom_functions_to_repl()
-                    result = run_with_timeout(run_python_repl, [code], timeout=timeout)
+                        # Inject custom functions into the Python execution environment
+                        self._inject_custom_functions_to_repl()
+                        result = run_with_timeout(run_python_repl, [code], timeout=timeout)
 
-                    # Plots are now captured directly in the execution entry above
+                        # Plots are now captured directly in the execution entry above
 
-                if len(result) > 10000:
-                    result = (
-                        "The output is too long to be added to context. Here are the first 10K characters...\n"
-                        + result[:10000]
+                    if len(result) > 10000:
+                        result = (
+                            "The output is too long to be added to context. Here are the first 10K characters...\n"
+                            + result[:10000]
+                        )
+
+                    # Store the execution result with the triggering message
+                    if not hasattr(self, "_execution_results"):
+                        self._execution_results = []
+
+                    # Get any plots that were generated during this execution
+                    execution_plots = []
+                    try:
+                        from biomni.tool.support_tools import get_captured_plots
+
+                        current_plots = get_captured_plots()
+                        execution_plots = current_plots.copy()
+                    except Exception as e:
+                        print(f"Warning: Could not capture plots from execution: {e}")
+                        execution_plots = []
+
+                    # Store the execution result with metadata
+                    execution_entry = {
+                        "triggering_message": last_message,  # The AI message that contained <execute>
+                        "images": execution_plots,  # Base64 encoded images from this execution
+                        "timestamp": datetime.now().isoformat(),
+                    }
+                    self._execution_results.append(execution_entry)
+
+                    observation = f"\n<observation>{result}</observation>"
+
+                except Exception as _scaffold_exc:
+                    # [ADDED] Scaffolding error handler: return a clean, natural-language
+                    # error string instead of propagating a raw traceback to LangGraph.
+                    observation = (
+                        f"\n<observation>Tool execution error: "
+                        f"{type(_scaffold_exc).__name__}: {_scaffold_exc}</observation>"
                     )
 
-                # Store the execution result with the triggering message
-                if not hasattr(self, "_execution_results"):
-                    self._execution_results = []
-
-                # Get any plots that were generated during this execution
-                execution_plots = []
-                try:
-                    from biomni.tool.support_tools import get_captured_plots
-
-                    current_plots = get_captured_plots()
-                    execution_plots = current_plots.copy()
-                except Exception as e:
-                    print(f"Warning: Could not capture plots from execution: {e}")
-                    execution_plots = []
-
-                # Store the execution result with metadata
-                execution_entry = {
-                    "triggering_message": last_message,  # The AI message that contained <execute>
-                    "images": execution_plots,  # Base64 encoded images from this execution
-                    "timestamp": datetime.now().isoformat(),
-                }
-                self._execution_results.append(execution_entry)
-
-                observation = f"\n<observation>{result}</observation>"
                 state["messages"].append(AIMessage(content=observation.strip()))
 
             return state

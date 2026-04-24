@@ -1,0 +1,15 @@
+googlesearch-python
+cryosparc-tools
+pymed
+arxiv
+scholarly
+harmony-pytorch
+flowcytometrytools
+PyMassSpec
+pytdc==0.4.0
+
+
+# Split out until explicitly needed on GH:
+# pymc3
+# fanc
+# cellpose

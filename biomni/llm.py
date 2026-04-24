@@ -259,7 +259,124 @@ def get_llm(
             )
         # Custom LLM serving such as SGLang. Must expose an openai compatible API.
         assert base_url is not None, "base_url must be provided for customly served LLMs"
-        llm = ChatOpenAI(
+
+        # llama.cpp with enable_thinking (reasoning models) has two constraints
+        # that interact with Biomni's multi-turn generate→execute loop:
+        #
+        # Constraint 1 — no consecutive assistant messages:
+        #   Biomni's execute node appends each code-execution result as an
+        #   AIMessage (a1.py ~line 1551), so after one cycle the state is:
+        #     [HumanMessage(query), AIMessage(<execute>), AIMessage(<observation>)]
+        #   Sending this gives HTTP 400: "Cannot have 2 or more assistant
+        #   messages at the end of the list."
+        #
+        # Constraint 2 — no assistant prefill when thinking is active:
+        #   Even after merging the two AIMessages into one, the last message
+        #   is still an AIMessage.  llama.cpp interprets a trailing assistant
+        #   message as a prefill request (continue generating from here), which
+        #   is incompatible with enable_thinking, giving HTTP 400:
+        #   "Assistant response prefill is incompatible with enable_thinking."
+        #
+        # Root fix: convert observation AIMessages to HumanMessages BEFORE any
+        # merging.  Observations are execution results — environment feedback —
+        # not LLM outputs.  Representing them as user-role messages is
+        # semantically correct (analogous to a tool-call response) and ensures
+        # the conversation always ends with a user turn, which thinking mode
+        # requires.  After conversion:
+        #   [HumanMessage(query), AIMessage(<execute>), HumanMessage(<observation>)]
+        # This is valid: strict alternation satisfied, ends with user turn,
+        # no prefill attempted, thinking mode happy.
+        #
+        # The merge is kept as a safety net for any other edge-case where
+        # consecutive AIMessages appear (e.g. parse-error retry loops).
+        #
+        # Both transformations apply only to the temporary list passed to the
+        # API.  state["messages"] in the LangGraph AgentState is never modified.
+        from langchain_core.messages import AIMessage as _AIMessage
+        from langchain_core.messages import HumanMessage as _HumanMessage
+
+        class _LlamaCppCompatChatOpenAI(ChatOpenAI):
+            """ChatOpenAI subclass compatible with llama.cpp reasoning models.
+
+            Applies two message-list transformations before each API call to
+            satisfy llama.cpp's constraints when enable_thinking is active:
+
+              1. _convert_observations_to_human(): converts AIMessages whose
+                 entire content is a <observation>...</observation> block into
+                 HumanMessages.  These are execute-node results, not LLM
+                 outputs, so the role change is semantically correct and
+                 ensures the list ends with a user turn.
+
+              2. _merge_consecutive_ai(): collapses any remaining consecutive
+                 AIMessages as a safety net (e.g. parse-error retry loops).
+            """
+
+            @staticmethod
+            def _convert_observations_to_human(messages):
+                """Convert execute-node observation AIMessages to HumanMessages.
+
+                An observation AIMessage is identified by its content being
+                exactly a <observation>...</observation> block — the format
+                written by a1.py execute node line 1551:
+                    observation = f"\\n<observation>{result}</observation>"
+                    state["messages"].append(AIMessage(content=observation.strip()))
+
+                Converting these to HumanMessages:
+                  - Ends the conversation with a user turn (required for
+                    enable_thinking — prevents the prefill error)
+                  - Naturally prevents consecutive-AIMessage errors
+                  - Is semantically correct: observations are tool/environment
+                    responses, not model-generated text
+                """
+                result = []
+                for msg in messages:
+                    if isinstance(msg, _AIMessage):
+                        content = msg.content if isinstance(msg.content, str) else str(msg.content)
+                        stripped = content.strip()
+                        # Detect a pure observation: starts and ends with the
+                        # <observation> tag and contains no model-generated tags.
+                        is_observation = (
+                            stripped.startswith("<observation>")
+                            and stripped.endswith("</observation>")
+                            and "<execute>" not in stripped
+                            and "<think>"   not in stripped
+                            and "<solution>" not in stripped
+                        )
+                        if is_observation:
+                            result.append(_HumanMessage(content=content))
+                            continue
+                    result.append(msg)
+                return result
+
+            @staticmethod
+            def _merge_consecutive_ai(messages):
+                """Safety net: collapse any remaining back-to-back AIMessages.
+
+                Iterates left-to-right; if both the last buffer entry and the
+                current message are AIMessages, their text content is joined
+                with a double newline.  All other types pass through unchanged.
+                """
+                merged = []
+                for msg in messages:
+                    if (
+                        merged
+                        and isinstance(merged[-1], _AIMessage)
+                        and isinstance(msg, _AIMessage)
+                    ):
+                        prev = merged[-1].content if isinstance(merged[-1].content, str) else str(merged[-1].content)
+                        cur  = msg.content        if isinstance(msg.content,        str) else str(msg.content)
+                        merged[-1] = _AIMessage(content=prev + "\n\n" + cur)
+                    else:
+                        merged.append(msg)
+                return merged
+
+            def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+                """Pre-process messages for llama.cpp compatibility."""
+                messages = self._convert_observations_to_human(messages)
+                messages = self._merge_consecutive_ai(messages)
+                return super()._generate(messages, stop=stop, run_manager=run_manager, **kwargs)
+
+        llm = _LlamaCppCompatChatOpenAI(
             model=model,
             temperature=temperature,
             max_tokens=8192,

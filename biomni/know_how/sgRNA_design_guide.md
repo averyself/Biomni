@@ -83,17 +83,21 @@ print(results_filtered[['Target_Gene', 'Target_Sequence',
 - `PubMed_URL`: Direct link to paper
 - `Depositor`: Research lab that contributed the sequence
 
-#### Method 2: Advanced Web Search (REQUIRED - Do Not Skip)
+#### Method 2: Web Search (REQUIRED - Do Not Skip)
 
 **CRITICAL**: Even if Method 1 found no results, you MUST perform this literature search before moving to Option 2. Many validated sgRNAs are published in literature but not in the Addgene database.
 
-Use `advanced_web_search_claude` from `biomni.tool.literature` to find validated sgRNAs from literature and databases:
+<!-- [ORIGINAL] used advanced_web_search_claude — replaced with web_search (model-agnostic) -->
+<!-- from biomni.tool.literature import advanced_web_search_claude -->
+<!-- results = advanced_web_search_claude("sgRNA TP53 validated H. sapiens experimental") -->
+
+Use `web_search` from `biomni.tool.literature` to find validated sgRNAs from literature and databases:
 
 ```python
-from biomni.tool.literature import advanced_web_search_claude
+from biomni.tool.literature import web_search
 
 # Example usage
-results = advanced_web_search_claude("sgRNA TP53 validated H. sapiens experimental")
+results = web_search("sgRNA TP53 validated H. sapiens experimental")
 ```
 
 **Search queries to try (use multiple):**

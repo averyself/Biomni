@@ -132,20 +132,42 @@ description = [
             }
         ],
     },
+    # [ORIGINAL] advanced_web_search_claude descriptor — replaced by web_search below.
+    # {
+    #     "description": "Initiate an advanced web search by launching a specialized agent to collect relevant information and citations through multiple rounds of web searches for a given query.",
+    #     "name": "advanced_web_search_claude",
+    #     "optional_parameters": [
+    #         {
+    #             "default": 1,
+    #             "description": "Maximum number of searches",
+    #             "name": "max_searches",
+    #             "type": "int",
+    #         },
+    #         {
+    #             "default": 3,
+    #             "description": "Maximum number of retry attempts with modified queries.",
+    #             "name": "max_retries",
+    #             "type": "int",
+    #         },
+    #     ],
+    #     "required_parameters": [
+    #         {
+    #             "default": None,
+    #             "description": "The search query string.",
+    #             "name": "query",
+    #             "type": "str",
+    #         }
+    #     ],
+    # },
+    # [ADDED] web_search descriptor — model-agnostic replacement using Tavily + googlesearch fallback.
     {
-        "description": "Initiate an advanced web search by launching a specialized agent to collect relevant information and citations through multiple rounds of web searches for a given query.",
-        "name": "advanced_web_search_claude",
+        "description": "Search the web for a query and return a plain-text summary of results. Uses Tavily if TAVILY_API_KEY is set, otherwise falls back to Google search. No Anthropic API dependency.",
+        "name": "web_search",
         "optional_parameters": [
             {
-                "default": 1,
-                "description": "Maximum number of searches",
-                "name": "max_searches",
-                "type": "int",
-            },
-            {
                 "default": 3,
-                "description": "Maximum number of retry attempts with modified queries.",
-                "name": "max_retries",
+                "description": "Maximum number of results to return.",
+                "name": "max_results",
                 "type": "int",
             },
         ],

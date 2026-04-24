@@ -1,0 +1,25 @@
+name: biomni_e1
+channels:
+  - conda-forge
+  - bioconda
+  - defaults
+dependencies:
+  # General scientific Python packages with moderate solver complexity.
+  - gseapy
+  - gget
+  - biopython
+  - biopandas
+  - biotite
+  - lifelines
+  - scikit-image
+  - scikit-bio
+  - cooler
+  - trackpy
+  - cobra
+  - reportlab
+  - hmmlearn
+  - msprime
+  - tskit
+  - pykalman
+  - python-louvain
+  - pyliftover

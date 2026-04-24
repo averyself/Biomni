@@ -1,0 +1,14 @@
+name: biomni_e1
+channels:
+  - conda-forge
+  - bioconda
+  - defaults
+dependencies:
+  # Single-cell / ML packages isolated in their own solve.
+  - pytorch
+  - scanpy
+  - scikit-misc
+  - umap-learn
+  - scrublet
+  - scvelo
+  - scvi-tools

@@ -1,0 +1,11 @@
+name: biomni_e1
+channels:
+  - conda-forge
+  - bioconda
+  - defaults
+dependencies:
+  # Chemistry / structure heavy packages.
+  - rdkit
+  - opencv
+  - openmm
+  - python-libsbml

@@ -24,6 +24,8 @@
 
 # Biomni: A General-Purpose Biomedical AI Agent
 
+> **Fork note:** This is a fork of [snap-stanford/Biomni](https://github.com/snap-stanford/Biomni) optimized for **Linux aarch64 / NVIDIA Grace Hopper (GH200)** nodes (e.g. TACC Vista). Key changes from upstream: staged conda environment setup (see [`biomni_env/README.md`](biomni_env/README.md)), llama.cpp inference support for Biomni-R0, and a model-agnostic web search backend. See diff from upstream for full details.
+
 ## Overview
 
 
@@ -43,13 +45,13 @@ Then activate the environment E1:
 conda activate biomni_e1
 ```
 
-then install the biomni official pip package:
+then install from this fork's source tree (so fork-specific patches are active):
 
 ```bash
-pip install biomni --upgrade
+pip install -e .
 ```
 
-For the latest update, install from the github source version, or do:
+Or install from upstream if you don't need the GH/aarch64 patches:
 
 ```bash
 pip install git+https://github.com/snap-stanford/Biomni.git@main
@@ -162,6 +164,35 @@ This is useful for:
 - Environments with limited storage or bandwidth
 - Cases where you only need specific tools that don't require datalake files
 If you plan on using Azure for your model, always prefix the model name with azure- (e.g. llm='azure-gpt-4o').
+
+#### Data Lake Directory Structure
+
+The `path` argument to `A1()` is the **parent** of the `biomni_data/` directory — not the data lake itself. The agent creates (or reuses) this layout:
+
+```
+{path}/
+└── biomni_data/
+    ├── data_lake/      # ~11 GB of datasets (downloaded from S3 on first run)
+    └── benchmark/      # HLE evaluation data (downloaded as benchmark.zip)
+```
+
+Files that already exist on disk are skipped during download, so if you have a pre-downloaded `biomni_data/` directory, just point `path` at its parent:
+
+```python
+agent = A1(path='/path/to/parent/of/biomni_data', llm='...')
+```
+
+To skip the S3 connectivity check entirely (e.g. on an air-gapped compute node):
+
+```python
+agent = A1(path='...', expected_data_lake_files=[], llm='...')
+```
+
+You can also set the default path via environment variable (in `.env` or shell):
+
+```env
+BIOMNI_DATA_PATH=/path/to/parent/of/biomni_data
+```
 
 ### Gradio Interface
 
@@ -307,6 +338,45 @@ agent = A1(
 
 agent.go("Plan a CRISPR screen to identify genes regulating T cell exhaustion")
 ```
+
+#### Alternative: llama.cpp server (GH200 / aarch64)
+
+On Grace Hopper nodes where SGLang is unavailable, llama.cpp provides an OpenAI-compatible server that works with GGUF quantized weights. This fork's `llm.py` includes a compatibility layer that handles the message-alternation constraints imposed by llama.cpp's reasoning mode.
+
+1) Start the llama.cpp server with Biomni-R0 weights (GGUF format):
+
+```bash
+llama-server \
+  --model /path/to/Biomni-R0-32B-Q8_0.gguf \
+  --port 8080 \
+  --host 0.0.0.0 \
+  --ctx-size 65536 \
+  --n-gpu-layers 99
+```
+
+2) Point the agent at the local server. Because llama.cpp serves all requests (no separate database LLM needed on air-gapped nodes), patch `default_config` first:
+
+```python
+from biomni.config import default_config
+from biomni.agent import A1
+
+# Route all internal database/retrieval calls to the same local server
+default_config.llm      = "biomni-r0"
+default_config.source   = "Custom"
+default_config.base_url = "http://localhost:8080/v1"
+default_config.api_key  = "EMPTY"
+
+agent = A1(
+    llm="biomni-r0",
+    source="Custom",
+    base_url="http://localhost:8080/v1",
+    api_key="EMPTY",
+)
+
+agent.go("Plan a CRISPR screen to identify genes regulating T cell exhaustion")
+```
+
+> **Note:** No `ANTHROPIC_API_KEY` is required when running fully locally via llama.cpp.
 
 ## Biomni-Eval1
 

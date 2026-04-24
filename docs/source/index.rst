@@ -14,27 +14,32 @@ biomni API Reference
    api/biorxiv_scripts/generate_function
    api/biorxiv_scripts/process_all_subjects
    api/config
+   api/env_desc_cm
+   api/eval/biomni_eval1
+   api/know_how/loader
    api/model/retriever
    api/task/base_task
    api/task/hle
    api/task/lab_bench
    api/tool/biochemistry
    api/tool/bioengineering
-   api/tool/biophysics
-   api/tool/glycoengineering
    api/tool/bioimaging
+   api/tool/biophysics
    api/tool/cancer_biology
    api/tool/cell_biology
    api/tool/database
    api/tool/genetics
    api/tool/genomics
+   api/tool/glycoengineering
    api/tool/immunology
+   api/tool/lab_automation
    api/tool/literature
    api/tool/microbiology
    api/tool/molecular_biology
    api/tool/pathology
    api/tool/pharmacology
    api/tool/physiology
+   api/tool/protocols
    api/tool/support_tools
    api/tool/synthetic_biology
    api/tool/systems_biology

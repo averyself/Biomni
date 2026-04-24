@@ -1,0 +1,10 @@
+name: biomni_e1
+channels:
+  - conda-forge
+  - bioconda
+  - defaults
+dependencies:
+  # Heavier data / indexing packages.
+  - faiss-cpu
+  - cellxgene-census
+  - pyranges
